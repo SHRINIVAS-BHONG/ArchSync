@@ -73,13 +73,29 @@ export function useAuth() {
 
   useEffect(() => {
     let cancelled = false;
+
+    async function fetchWithWakeRetry(url, init, attempts = 4) {
+      for (let i = 0; i < attempts; i++) {
+        try {
+          const res = await fetch(url, init);
+          if (res.status < 500 || i === attempts - 1) return res;
+        } catch (err) {
+          if (i === attempts - 1) throw err;
+        }
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+      }
+    }
+
     async function bootstrap() {
       try {
         // Attempt silent refresh from HTTP-only cookie first
-        let res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include' });
+        let res = await fetchWithWakeRetry('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+        });
         if (!res.ok) {
           // Instant demo session so user lands directly in a working collaborative whiteboard
-          res = await fetch('/api/auth/demo', {
+          res = await fetchWithWakeRetry('/api/auth/demo', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },

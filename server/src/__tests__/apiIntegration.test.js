@@ -43,6 +43,10 @@ test.after(async () => {
 });
 
 test('Health endpoint reports Postgres, Redis, worker pool, and correlationId', async () => {
+  const pingRes = await request(app).get('/ping');
+  assert.equal(pingRes.status, 200);
+  assert.equal(pingRes.body.status, 'ok');
+
   const res = await request(app).get('/health').set('X-Correlation-Id', 'test-corr-123');
   assert.equal(res.status, 200);
   assert.equal(res.headers['x-correlation-id'], 'test-corr-123');

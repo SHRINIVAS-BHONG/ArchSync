@@ -55,10 +55,15 @@ export function createApp() {
       logger,
       genReqId: (req) => req.correlationId,
       autoLogging: {
-        ignore: (req) => req.url === '/health',
+        ignore: (req) => req.url === '/health' || req.url === '/ping',
       },
     })
   );
+
+  // Lightweight keep-alive probe for Render (avoids waking Neon Postgres compute hours when idle)
+  app.get('/ping', (_req, res) => {
+    res.status(200).json({ status: 'ok', uptimeSec: Math.round(process.uptime()) });
+  });
 
   app.get('/health', async (_req, res) => {
     const [db, redis] = await Promise.all([checkDbHealth(), checkRedisHealth()]);
