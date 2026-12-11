@@ -2,6 +2,9 @@
   "name": "archsync",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "description": "Real-Time Collaborative System Architecture Whiteboard & Live Traffic Simulator",
   "workspaces": [
     "client",
@@ -12,6 +15,7 @@
     "dev:server": "npm --workspace=server run dev",
     "dev:client": "npm --workspace=client run dev",
     "build": "npm --workspace=client run build",
+    "start": "npm --workspace=server start",
     "test": "npm --workspace=server test && npm --workspace=client test",
     "test:server": "npm --workspace=server test",
     "test:client": "npm --workspace=client test",

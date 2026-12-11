@@ -1,6 +1,6 @@
 import { Server } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
-import { env } from '../config/env.js';
+import { env, getAllowedOrigins } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { getRedisPubSub } from '../config/redis.js';
 import { verifyAccessToken } from '../middleware/authGuard.js';
@@ -15,7 +15,7 @@ function roomName(workspaceId) {
 export function createSocketGateway(httpServer) {
   const io = new Server(httpServer, {
     cors: {
-      origin: env.CLIENT_ORIGIN.split(',').map((s) => s.trim()),
+      origin: getAllowedOrigins(),
       credentials: true,
     },
     transports: ['websocket', 'polling'],

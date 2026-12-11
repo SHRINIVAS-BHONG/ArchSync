@@ -34,6 +34,20 @@ export function zoomCameraAt(camera, factor, clientX, clientY, viewportRect = { 
   };
 }
 
+/**
+ * Computes a smooth, hardware-normalized zoom multiplier from WheelEvent deltas
+ * so both laptop trackpad pinch gestures and stepped mouse scroll wheels feel natural.
+ */
+export function computeWheelZoomFactor(deltaY, deltaMode = 0, isPinch = false) {
+  let dy = deltaY;
+  if (deltaMode === 1) dy *= 16; // DOM_DELTA_LINE
+  else if (deltaMode === 2) dy *= 400; // DOM_DELTA_PAGE
+
+  const clampedDy = Math.max(-140, Math.min(140, dy));
+  const sensitivity = isPinch ? 0.0085 : 0.0018;
+  return Math.min(1.35, Math.max(0.72, Math.exp(-clampedDy * sensitivity)));
+}
+
 export function buildTransform3d(camera) {
   return `translate3d(${camera.x.toFixed(2)}px, ${camera.y.toFixed(2)}px, 0) scale(${camera.zoom.toFixed(4)})`;
 }

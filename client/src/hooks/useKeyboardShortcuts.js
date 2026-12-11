@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useArchStore } from '../store/useArchStore.js';
+import { spatialStore } from '../engine/spatialStore.js';
 
 export function useKeyboardShortcuts({ onRunSimulation, onFitView }) {
   useEffect(() => {
@@ -57,6 +58,19 @@ export function useKeyboardShortcuts({ onRunSimulation, onFitView }) {
       if ((mod && e.key === '0') || (!mod && e.key.toLowerCase() === 'f')) {
         e.preventDefault();
         onFitView?.();
+        return;
+      }
+
+      // Zoom In / Out: Ctrl+= / Ctrl+- (always prevent browser page zoom) or plain + / -
+      if ((mod || !mod) && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        spatialStore.zoomByStep(1.22);
+        return;
+      }
+
+      if ((mod || !mod) && (e.key === '-' || e.key === '_')) {
+        e.preventDefault();
+        spatialStore.zoomByStep(0.82);
         return;
       }
 

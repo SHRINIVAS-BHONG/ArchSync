@@ -18,6 +18,12 @@ test('loads blueprint, checks sidebar clearance, traverses via keyboard, runs si
   const box = await clientNode.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(220);
 
+  // Verify Zoom In / Reset 100% buttons work cleanly
+  await page.getByLabel('Zoom in').click();
+  await page.getByRole('button', { name: /click to reset to 100%/i }).click();
+  await expect(page.getByRole('button', { name: /Zoom 100%, click to reset to 100%/i })).toBeVisible();
+  await page.getByLabel('Fit view').click();
+
   // 2. Topological keyboard traversal (ArrowRight from empty -> node-client -> node-lb)
   await page.keyboard.press('ArrowRight');
   await expect(page.getByLabel('Node configuration inspector')).toContainText('Global Clients');

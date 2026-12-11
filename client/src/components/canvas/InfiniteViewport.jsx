@@ -1,9 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { Undo2, Redo2, Magnet, Grid, Maximize2, AlignCenterHorizontal, AlignCenterVertical } from 'lucide-react';
+import {
+  Undo2,
+  Redo2,
+  Magnet,
+  Grid,
+  Maximize2,
+  ZoomIn,
+  ZoomOut,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+} from 'lucide-react';
 import { useArchStore } from '../../store/useArchStore.js';
 import { createNodeFromType } from '../../store/templates.js';
 import { spatialStore, computeCubicBezierPath } from '../../engine/spatialStore.js';
-import { screenToWorld, zoomCameraAt, computeFitCamera } from '../../engine/camera.js';
+import {
+  screenToWorld,
+  zoomCameraAt,
+  computeFitCamera,
+  computeWheelZoomFactor,
+} from '../../engine/camera.js';
 import {
   cullNodes,
   getVisibleWorldBounds,
@@ -55,6 +70,8 @@ export function InfiniteViewport({
   const marqueeRef = useRef(null);
 
   const [culledCamera, setCulledCamera] = useState(() => spatialStore.camera);
+  const culledCameraRef = useRef(culledCamera);
+  culledCameraRef.current = culledCamera;
   const [liveZoom, setLiveZoom] = useState(() => spatialStore.camera.zoom);
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
   const [hoveredNodeId, setHoveredNodeId] = useState(null);
@@ -92,25 +109,54 @@ export function InfiniteViewport({
     const ro = new ResizeObserver(updateSize);
     ro.observe(vpEl);
 
+    const onNativeWheel = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = vpEl.getBoundingClientRect();
+
+      // Trackpad two-finger horizontal+vertical pan when deltaX is present without Ctrl/Meta
+      if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > 2) {
+        spatialStore.setCamera({
+          x: spatialStore.camera.x - e.deltaX,
+          y: spatialStore.camera.y - e.deltaY,
+          zoom: spatialStore.camera.zoom,
+        });
+        return;
+      }
+
+      const zoomFactor = computeWheelZoomFactor(
+        e.deltaY,
+        e.deltaMode,
+        Boolean(e.ctrlKey || e.metaKey)
+      );
+      const nextCam = zoomCameraAt(spatialStore.camera, zoomFactor, e.clientX, e.clientY, rect);
+      spatialStore.setCamera(nextCam);
+    };
+
+    vpEl.addEventListener('wheel', onNativeWheel, { passive: false });
+
     const unsubCam = spatialStore.subscribeCamera((cam) => {
       setLiveZoom(cam.zoom);
-      if (shouldRecomputeCulling(cam, culledCamera, 160)) {
-        setCulledCamera({ ...cam });
+      if (shouldRecomputeCulling(cam, culledCameraRef.current, 160)) {
+        const next = { ...cam };
+        culledCameraRef.current = next;
+        setCulledCamera(next);
       }
     });
 
     return () => {
+      vpEl.removeEventListener('wheel', onNativeWheel);
       ro.disconnect();
       unsubCam();
     };
-  }, [culledCamera]);
+  }, []);
 
   const fitView = useCallback(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const nodes = useArchStore.getState().graph.nodes;
     const cam = computeFitCamera(nodes, vp.clientWidth || 1280, vp.clientHeight || 800);
-    spatialStore.setCamera(cam, true);
+    spatialStore.animateCameraTo(cam, 180);
     setCulledCamera(cam);
     setLiveZoom(cam.zoom);
   }, []);
@@ -578,16 +624,6 @@ export function InfiniteViewport({
     }
   };
 
-  const handleWheel = (e) => {
-    e.preventDefault();
-    const rect = viewportRef.current.getBoundingClientRect();
-    if (e.ctrlKey || Math.abs(e.deltaY) > 0) {
-      const zoomFactor = e.deltaY < 0 ? 1.09 : 0.92;
-      const nextCam = zoomCameraAt(spatialStore.camera, zoomFactor, e.clientX, e.clientY, rect);
-      spatialStore.setCamera(nextCam);
-    }
-  };
-
   const handleDrop = (e) => {
     e.preventDefault();
     const type = e.dataTransfer.getData('application/archsync-node');
@@ -618,7 +654,6 @@ export function InfiniteViewport({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
-      onWheel={handleWheel}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
       style={{
@@ -627,6 +662,7 @@ export function InfiniteViewport({
         height: '100%',
         overflow: 'hidden',
         backgroundColor: 'var(--bg-canvas)',
+        touchAction: 'none',
         cursor: spacePressedRef.current ? 'grab' : connectFromNodeId ? 'crosshair' : 'default',
       }}
     >
@@ -898,9 +934,45 @@ export function InfiniteViewport({
 
         <div style={{ width: 1, height: 16, background: 'var(--border-subtle)', margin: '0 4px' }} />
 
-        <span className="metric-value" style={{ fontSize: 11, color: 'var(--text-secondary)', padding: '0 4px' }}>
+        <button
+          type="button"
+          onClick={() => spatialStore.zoomByStep(0.82)}
+          title="Zoom out (-)"
+          aria-label="Zoom out"
+          className="studio-icon-btn"
+          style={{ width: 24, height: 24 }}
+        >
+          <ZoomOut size={13} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => spatialStore.resetZoomTo100()}
+          title="Reset zoom to 100%"
+          aria-label={`Zoom ${Math.round(liveZoom * 100)}%, click to reset to 100%`}
+          className="metric-value studio-icon-btn"
+          style={{
+            width: 'auto',
+            height: 24,
+            fontSize: 11,
+            color: 'var(--text-secondary)',
+            padding: '0 5px',
+          }}
+        >
           {Math.round(liveZoom * 100)}%
-        </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => spatialStore.zoomByStep(1.22)}
+          title="Zoom in (+)"
+          aria-label="Zoom in"
+          className="studio-icon-btn"
+          style={{ width: 24, height: 24 }}
+        >
+          <ZoomIn size={13} />
+        </button>
+
         <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>·</span>
         <span className="metric-value" style={{ fontSize: 11, color: 'var(--text-muted)', padding: '0 4px' }}>
           Rendered: <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{visibleNodes.length}</strong>/{graph.nodes.length}

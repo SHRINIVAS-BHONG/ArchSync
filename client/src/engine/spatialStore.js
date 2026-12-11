@@ -60,6 +60,8 @@ class SpatialStore {
 
     this.cameraListeners = new Set();
     this.lastNotifyTime = 0;
+    this._notifyTimer = null;
+    this._camAnimRaf = null;
   }
 
   attachCanvasRefs({ worldEl, gridEl, viewportEl }) {
@@ -78,11 +80,86 @@ class SpatialStore {
     this.applyCameraToDom();
     cursorLerpEngine.refreshAllImmediate();
 
-    const now = performance.now();
-    if (immediateNotify || now - this.lastNotifyTime > 80) {
-      this.lastNotifyTime = now;
+    const notify = () => {
+      this.lastNotifyTime = performance.now();
       for (const cb of this.cameraListeners) cb(this.camera);
+    };
+
+    if (this._notifyTimer) {
+      clearTimeout(this._notifyTimer);
+      this._notifyTimer = null;
     }
+
+    const now = performance.now();
+    if (immediateNotify || now - this.lastNotifyTime > 50) {
+      notify();
+    } else {
+      // Ensure final wheel/pan state always flushes to React subscribers
+      this._notifyTimer = setTimeout(notify, 60);
+    }
+  }
+
+  animateCameraTo(targetCamera, durationMs = 190) {
+    if (this._camAnimRaf !== null) {
+      cancelAnimationFrame(this._camAnimRaf);
+      this._camAnimRaf = null;
+    }
+    const start = { ...this.camera };
+    const startTime = performance.now();
+
+    const tick = (now) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const ease = 1 - Math.pow(1 - t, 3); // cubic ease-out
+      const next = {
+        x: start.x + (targetCamera.x - start.x) * ease,
+        y: start.y + (targetCamera.y - start.y) * ease,
+        zoom: start.zoom + (targetCamera.zoom - start.zoom) * ease,
+      };
+      this.setCamera(next, t === 1);
+      if (t < 1) {
+        this._camAnimRaf = requestAnimationFrame(tick);
+      } else {
+        this._camAnimRaf = null;
+      }
+    };
+    this._camAnimRaf = requestAnimationFrame(tick);
+  }
+
+  zoomByStep(factor) {
+    const rect = this.viewportEl?.getBoundingClientRect() || {
+      left: 0,
+      top: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const nextZoom = Math.min(2.6, Math.max(0.15, this.camera.zoom * factor));
+    const ratio = nextZoom / this.camera.zoom;
+    const localX = cx - rect.left;
+    const localY = cy - rect.top;
+    this.animateCameraTo({
+      x: localX - (localX - this.camera.x) * ratio,
+      y: localY - (localY - this.camera.y) * ratio,
+      zoom: nextZoom,
+    }, 140);
+  }
+
+  resetZoomTo100() {
+    const rect = this.viewportEl?.getBoundingClientRect() || {
+      left: 0,
+      top: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+    const localX = rect.width / 2;
+    const localY = rect.height / 2;
+    const ratio = 1.0 / this.camera.zoom;
+    this.animateCameraTo({
+      x: localX - (localX - this.camera.x) * ratio,
+      y: localY - (localY - this.camera.y) * ratio,
+      zoom: 1.0,
+    }, 180);
   }
 
   applyCameraToDom() {

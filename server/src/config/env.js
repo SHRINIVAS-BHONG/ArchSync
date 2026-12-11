@@ -31,6 +31,7 @@ const envSchema = z.object({
     .optional()
     .transform((v) => v === 'true'),
   PGLITE_DATA_DIR: z.string().optional(),
+  RENDER_EXTERNAL_URL: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -40,3 +41,13 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+export function getAllowedOrigins() {
+  const origins = env.CLIENT_ORIGIN.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (env.RENDER_EXTERNAL_URL && !origins.includes(env.RENDER_EXTERNAL_URL)) {
+    origins.push(env.RENDER_EXTERNAL_URL);
+  }
+  return origins;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screenToWorld, worldToScreen, zoomCameraAt, computeFitCamera } from '../engine/camera.js';
+import { screenToWorld, worldToScreen, zoomCameraAt, computeFitCamera, computeWheelZoomFactor } from '../engine/camera.js';
 import { cullNodes, getVisibleWorldBounds, shouldRecomputeCulling } from '../engine/culling.js';
 import { SpatialHashGrid } from '../engine/spatialIndex.js';
 import {
@@ -25,6 +25,14 @@ describe('ArchSync 60fps Spatial Engine', () => {
     const afterWorld = screenToWorld(400, 350, zoomed);
     expect(afterWorld.x).toBeCloseTo(worldPt.x, 4);
     expect(afterWorld.y).toBeCloseTo(worldPt.y, 4);
+
+    // Trackpad pinch micro-deltas stay gentle (< 4% per tiny tick) while stepped mouse wheel scales smoothly
+    const pinchMicro = computeWheelZoomFactor(-3, 0, true);
+    expect(pinchMicro).toBeGreaterThan(1.0);
+    expect(pinchMicro).toBeLessThan(1.05);
+    const mouseNotch = computeWheelZoomFactor(100, 0, false);
+    expect(mouseNotch).toBeLessThan(0.9);
+    expect(mouseNotch).toBeGreaterThan(0.75);
   });
 
   it('culls 500-node stress architecture to only viewport-intersecting nodes', () => {

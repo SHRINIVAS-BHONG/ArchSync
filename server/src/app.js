@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
-import { env } from './config/env.js';
+import { env, getAllowedOrigins } from './config/env.js';
 import { logger } from './config/logger.js';
 import { checkDbHealth } from './config/db.js';
 import { checkRedisHealth } from './config/redis.js';
@@ -16,14 +19,30 @@ import { aiRoutes } from './modules/ai/ai.routes.js';
 import { simulationWorkerPool } from './modules/simulation/workerPool.js';
 import { writeBehindCache } from './realtime/writeBehindCache.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
+
 export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          connectSrc: ["'self'", 'ws:', 'wss:'],
+        },
+      },
+    })
+  );
   app.use(
     cors({
-      origin: env.CLIENT_ORIGIN.split(',').map((s) => s.trim()),
+      origin: getAllowedOrigins(),
       credentials: true,
     })
   );
@@ -62,6 +81,14 @@ export function createApp() {
   app.use('/api/workspaces', workspaceRoutes);
   app.use('/api/simulations', simulationRoutes);
   app.use('/api/ai', aiRoutes);
+
+  // Single-origin production SPA serving when client/dist exists (e.g. Render Web Service)
+  if (env.NODE_ENV === 'production' && fs.existsSync(CLIENT_DIST_DIR)) {
+    app.use(express.static(CLIENT_DIST_DIR));
+    app.get(/^(?!\/(?:api|health|socket\.io)(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

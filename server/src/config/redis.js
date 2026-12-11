@@ -272,17 +272,28 @@ export async function initRedis() {
     return { primary: primaryClient, pub: pubClient, sub: subClient };
   }
 
-  const options = {
-    maxRetriesPerRequest: 3,
-    enableReadyCheck: true,
+  const isTls = env.REDIS_URL.startsWith('rediss://');
+  const baseOptions = {
+    enableReadyCheck: !isTls,
+    family: 0,
+    ...(isTls ? { tls: { rejectUnauthorized: false } } : {}),
     retryStrategy(times) {
       return Math.min(times * 100, 3000);
     },
   };
 
-  primaryClient = new Redis(env.REDIS_URL, options);
-  pubClient = primaryClient.duplicate();
-  subClient = primaryClient.duplicate();
+  primaryClient = new Redis(env.REDIS_URL, {
+    ...baseOptions,
+    maxRetriesPerRequest: 3,
+  });
+  pubClient = new Redis(env.REDIS_URL, {
+    ...baseOptions,
+    maxRetriesPerRequest: null,
+  });
+  subClient = new Redis(env.REDIS_URL, {
+    ...baseOptions,
+    maxRetriesPerRequest: null,
+  });
 
   for (const [label, client] of [
     ['primary', primaryClient],

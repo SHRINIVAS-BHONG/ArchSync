@@ -79,5 +79,5 @@ export function shouldRecomputeCulling(currentCamera, lastCulledCamera, hysteres
   const dx = Math.abs(currentCamera.x - lastCulledCamera.x);
   const dy = Math.abs(currentCamera.y - lastCulledCamera.y);
   const dz = Math.abs(currentCamera.zoom - lastCulledCamera.zoom) / Math.max(0.15, lastCulledCamera.zoom);
-  return dx > hysteresisScreenPx || dy > hysteresisScreenPx || dz > 0.12;
+  return dx > hysteresisScreenPx || dy > hysteresisScreenPx || dz > 0.08;
 }
