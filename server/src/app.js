@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 import { env, getAllowedOrigins } from './config/env.js';
@@ -44,6 +45,15 @@ export function createApp() {
     cors({
       origin: getAllowedOrigins(),
       credentials: true,
+    })
+  );
+  app.use(
+    compression({
+      // Do not buffer SSE streams
+      filter: (req, res) => {
+        if (req.path.startsWith('/api/ai/architect')) return false;
+        return compression.filter(req, res);
+      },
     })
   );
   app.use(express.json({ limit: '5mb' }));
@@ -87,10 +97,26 @@ export function createApp() {
   app.use('/api/simulations', simulationRoutes);
   app.use('/api/ai', aiRoutes);
 
-  // Single-origin production SPA serving when client/dist exists (e.g. Render Web Service)
+  // Single-origin production SPA serving with 1y immutable hashed assets + no-cache HTML
   if (env.NODE_ENV === 'production' && fs.existsSync(CLIENT_DIST_DIR)) {
-    app.use(express.static(CLIENT_DIST_DIR));
-    app.get(/^(?!\/(?:api|health|socket\.io)(?:\/|$)).*/, (_req, res) => {
+    app.use(
+      '/assets',
+      express.static(path.join(CLIENT_DIST_DIR, 'assets'), {
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(CLIENT_DIST_DIR, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
+    app.get(/^(?!\/(?:api|health|ping|socket\.io)(?:\/|$)).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
     });
   }

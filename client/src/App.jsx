@@ -1,21 +1,32 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from './hooks/useAuth.js';
 import { useWebSocket } from './hooks/useWebSocket.js';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts.js';
 import { useCanvasKeyboardNav } from './hooks/useCanvasKeyboardNav.js';
 import { useArchStore } from './store/useArchStore.js';
 import { spatialStore } from './engine/spatialStore.js';
+import { runOptimisticSimulation } from './engine/localSimulator.js';
 import { TopToolbar } from './components/ui/TopToolbar.jsx';
 import { ComponentPalette } from './components/ui/ComponentPalette.jsx';
 import { InspectorDrawer } from './components/ui/InspectorDrawer.jsx';
 import { SimulationHUD } from './components/ui/SimulationHUD.jsx';
 import { AIPromptDock } from './components/ui/AIPromptDock.jsx';
-import { CommandPalette } from './components/ui/CommandPalette.jsx';
-import { SnapshotModal } from './components/ui/SnapshotModal.jsx';
-import { AuthModal } from './components/ui/AuthModal.jsx';
-import { ShareExportModal } from './components/ui/ShareExportModal.jsx';
 import { InfiniteViewport } from './components/canvas/InfiniteViewport.jsx';
 import { Minimap } from './components/canvas/Minimap.jsx';
+
+// Lazy-load secondary modals so initial interactive bundle renders immediately
+const CommandPalette = lazy(() =>
+  import('./components/ui/CommandPalette.jsx').then((m) => ({ default: m.CommandPalette }))
+);
+const SnapshotModal = lazy(() =>
+  import('./components/ui/SnapshotModal.jsx').then((m) => ({ default: m.SnapshotModal }))
+);
+const AuthModal = lazy(() =>
+  import('./components/ui/AuthModal.jsx').then((m) => ({ default: m.AuthModal }))
+);
+const ShareExportModal = lazy(() =>
+  import('./components/ui/ShareExportModal.jsx').then((m) => ({ default: m.ShareExportModal }))
+);
 
 export default function App() {
   const { apiFetch, loadWorkspacesAndJoin } = useAuth();
@@ -34,7 +45,7 @@ export default function App() {
   // Frame diagram cleanly inside unobstructed viewport box whenever workspace loads
   useEffect(() => {
     if (!activeWorkspaceId) return;
-    const t = setTimeout(() => fitViewRef.current?.(), 40);
+    const t = setTimeout(() => fitViewRef.current?.(), 20);
     return () => clearTimeout(t);
   }, [activeWorkspaceId]);
 
@@ -46,7 +57,20 @@ export default function App() {
         overrides.chaosNodeId !== undefined ? overrides.chaosNodeId : state.chaosNodeId;
 
       if (!state.graph.nodes.length) return;
-      state.setSimulationState({ loading: true, error: null });
+
+      // 0ms Instant Optimistic Preview on the client before worker_threads roundtrip completes
+      const optimisticResult = runOptimisticSimulation({
+        graph: state.graph,
+        options: { trafficMultiplier: multiplier, chaosNodeId: chaosId },
+      });
+      state.setSimulationState({
+        simulating: true,
+        result: optimisticResult,
+        loading: false,
+        error: null,
+      });
+
+      if (!state.accessToken) return;
 
       try {
         const res = await apiFetch('/api/simulations/run', {
@@ -61,10 +85,7 @@ export default function App() {
             },
           }),
         });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err?.error?.message || 'Simulation failed');
-        }
+        if (!res.ok) return;
         const result = await res.json();
         useArchStore.getState().setSimulationState({
           simulating: true,
@@ -73,11 +94,8 @@ export default function App() {
           error: null,
         });
         emitSimulationSync(true, result, { trafficMultiplier: multiplier });
-      } catch (err) {
-        useArchStore.getState().setSimulationState({
-          loading: false,
-          error: err.message,
-        });
+      } catch {
+        // Optimistic local simulation already rendered with 0ms delay
       }
     },
     [apiFetch, emitSimulationSync]
@@ -102,7 +120,7 @@ export default function App() {
       if (simDebounceRef.current) clearTimeout(simDebounceRef.current);
       simDebounceRef.current = setTimeout(() => {
         runSimulation(chaosOverride !== undefined ? { chaosNodeId: chaosOverride } : {});
-      }, 90);
+      }, 60);
     },
     [runSimulation]
   );
@@ -110,10 +128,21 @@ export default function App() {
   const handleMultiplierChange = useCallback(
     (val) => {
       useArchStore.getState().setTrafficMultiplier(val);
+      if (useArchStore.getState().simulating) {
+        // Instant 0ms update while dragging slider, debounced server worker sync
+        const instant = runOptimisticSimulation({
+          graph: useArchStore.getState().graph,
+          options: {
+            trafficMultiplier: val,
+            chaosNodeId: useArchStore.getState().chaosNodeId,
+          },
+        });
+        useArchStore.getState().setSimulationState({ simulating: true, result: instant });
+      }
       if (simDebounceRef.current) clearTimeout(simDebounceRef.current);
       simDebounceRef.current = setTimeout(() => {
         runSimulation({ trafficMultiplier: val });
-      }, 90);
+      }, 110);
     },
     [runSimulation]
   );
@@ -142,7 +171,7 @@ export default function App() {
         const { workspace, cacheStats } = await res.json();
         useArchStore.getState().setActiveWorkspace(workspace, workspace.role || 'editor');
         if (cacheStats) useArchStore.getState().setCacheStats(cacheStats);
-        setTimeout(() => fitViewRef.current?.(), 50);
+        setTimeout(() => fitViewRef.current?.(), 40);
       }
     },
     [apiFetch]
@@ -153,14 +182,11 @@ export default function App() {
     if (!node) return;
     const pos = spatialStore.getNodePosition(nodeId);
     const zoom = Math.max(0.85, spatialStore.camera.zoom);
-    spatialStore.setCamera(
-      {
-        x: window.innerWidth / 2 - (pos.x + 120) * zoom,
-        y: window.innerHeight / 2 - (pos.y + 49) * zoom,
-        zoom,
-      },
-      true
-    );
+    spatialStore.animateCameraTo({
+      x: window.innerWidth / 2 - (pos.x + 120) * zoom,
+      y: window.innerHeight / 2 - (pos.y + 49) * zoom,
+      zoom,
+    });
     useArchStore.getState().setSelectedNodeId(nodeId);
   }, []);
 
@@ -227,13 +253,15 @@ export default function App() {
       />
       <Minimap onFitView={() => fitViewRef.current?.()} />
 
-      <CommandPalette
-        onRunSimulation={toggleSimulation}
-        onFitView={() => fitViewRef.current?.()}
-      />
-      <SnapshotModal apiFetch={apiFetch} />
-      <AuthModal onAuthSuccess={(token) => loadWorkspacesAndJoin(token)} />
-      <ShareExportModal />
+      <Suspense fallback={null}>
+        <CommandPalette
+          onRunSimulation={toggleSimulation}
+          onFitView={() => fitViewRef.current?.()}
+        />
+        <SnapshotModal apiFetch={apiFetch} />
+        <AuthModal onAuthSuccess={(token) => loadWorkspacesAndJoin(token)} />
+        <ShareExportModal />
+      </Suspense>
     </main>
   );
 }

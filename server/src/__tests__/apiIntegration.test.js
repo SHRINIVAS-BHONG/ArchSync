@@ -81,6 +81,13 @@ test('Auth register, refresh rotation, and refresh token reuse detection', async
   // Even the newer token in the compromised family is now revoked
   const familyRevokedRes = await request(app).post('/api/auth/refresh').set('Cookie', cookies2);
   assert.equal(familyRevokedRes.status, 401);
+
+  // Single-roundtrip bootstrap returns user + token + workspaces + activeWorkspace together
+  const bootRes = await request(app).post('/api/auth/demo?bootstrap=1').send({ name: 'FastBoot' });
+  assert.equal(bootRes.status, 201);
+  assert.ok(bootRes.body.accessToken);
+  assert.ok(Array.isArray(bootRes.body.workspaces) && bootRes.body.workspaces.length >= 1);
+  assert.ok(bootRes.body.activeWorkspace?.graphJson?.nodes?.length > 0);
 });
 
 test('Workspaces CRUD, snapshots, RBAC, and worker_threads simulation endpoint', async () => {

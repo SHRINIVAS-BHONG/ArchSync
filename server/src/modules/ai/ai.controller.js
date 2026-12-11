@@ -50,12 +50,12 @@ export const aiController = {
 
     for (const node of plan.graph.nodes) {
       writeEvent('node', { node });
-      await sleep(75);
+      await sleep(20);
     }
 
     for (const edge of plan.graph.edges) {
       writeEvent('edge', { edge });
-      await sleep(35);
+      await sleep(8);
     }
 
     writeEvent('done', { mode: 'architecture', graph: plan.graph });

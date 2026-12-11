@@ -3,6 +3,7 @@ import { asyncHandler } from '../../middleware/errorHandler.js';
 import { authService } from './auth.service.js';
 import { registerSchema, loginSchema } from './auth.validation.js';
 import { authRepository } from './auth.repository.js';
+import { workspaceService } from '../workspace/workspace.service.js';
 
 const REFRESH_COOKIE_NAME = 'archsync_refresh';
 
@@ -44,6 +45,18 @@ export const authController = {
     const name = typeof req.body?.name === 'string' ? req.body.name : 'Architect';
     const { user, accessToken, refreshToken } = await authService.createDemoSession(name);
     setRefreshCookie(res, refreshToken);
+
+    if (req.query?.bootstrap === '1') {
+      const workspaces = await workspaceService.listWorkspaces(user.id);
+      const targetId = typeof req.query.workspace === 'string' && req.query.workspace
+        ? req.query.workspace
+        : workspaces?.[0]?.id;
+      const activeWorkspace = targetId
+        ? await workspaceService.getWorkspace(targetId, user.id).catch(() => null)
+        : null;
+      return res.status(201).json({ user, accessToken, workspaces, activeWorkspace });
+    }
+
     res.status(201).json({ user, accessToken });
   }),
 
@@ -51,6 +64,18 @@ export const authController = {
     const rawRefreshToken = req.cookies?.[REFRESH_COOKIE_NAME];
     const { user, accessToken, refreshToken } = await authService.rotateRefreshToken(rawRefreshToken);
     setRefreshCookie(res, refreshToken);
+
+    if (req.query?.bootstrap === '1') {
+      const workspaces = await workspaceService.listWorkspaces(user.id);
+      const targetId = typeof req.query.workspace === 'string' && req.query.workspace
+        ? req.query.workspace
+        : workspaces?.[0]?.id;
+      const activeWorkspace = targetId
+        ? await workspaceService.getWorkspace(targetId, user.id).catch(() => null)
+        : null;
+      return res.status(200).json({ user, accessToken, workspaces, activeWorkspace });
+    }
+
     res.status(200).json({ user, accessToken });
   }),
 

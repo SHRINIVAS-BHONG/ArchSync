@@ -10,7 +10,8 @@ import {
 } from '../engine/interactionFSM.js';
 import { findMagneticAlignment, stepDampedSpring } from '../engine/snapping.js';
 import { lerp } from '../engine/cursorLerp.js';
-import { build500NodeStressTemplate } from '../store/templates.js';
+import { runOptimisticSimulation } from '../engine/localSimulator.js';
+import { build500NodeStressTemplate, ARCHITECTURE_TEMPLATES } from '../store/templates.js';
 
 describe('ArchSync 60fps Spatial Engine', () => {
   it('converts between screen and world coordinates accurately and zooms around cursor', () => {
@@ -136,5 +137,17 @@ describe('ArchSync 60fps Spatial Engine', () => {
     ];
     expect(findNearestInputPort(310, 155, nodes, null, 'n1', 18, 98)).toBe('n2');
     expect(findNearestInputPort(340, 155, nodes, null, 'n1', 18, 98)).toBeNull();
+  });
+
+  it('computes 0ms optimistic traffic simulation preview locally before server worker finishes', () => {
+    const graph = ARCHITECTURE_TEMPLATES[1].build(); // Flash Sale Spike
+    const t0 = performance.now();
+    const res = runOptimisticSimulation({ graph, options: { trafficMultiplier: 3.0 } });
+    const elapsed = performance.now() - t0;
+
+    expect(elapsed).toBeLessThan(15);
+    expect(res.optimistic).toBe(true);
+    expect(res.bottlenecks.length).toBeGreaterThan(0);
+    expect(res.summary.totalIncomingRps).toBeGreaterThan(5000);
   });
 });

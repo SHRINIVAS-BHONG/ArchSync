@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useArchStore } from '../store/useArchStore.js';
 
+const SESSION_HINT_KEY = 'archsync_has_session';
+
 export function useAuth() {
   const user = useArchStore((s) => s.user);
   const accessToken = useArchStore((s) => s.accessToken);
@@ -22,7 +24,6 @@ export function useAuth() {
         },
       });
 
-      // Automatic refresh rotation on expired access token
       if (res.status === 401 && !url.includes('/api/auth/refresh') && !url.includes('/api/auth/login')) {
         const refreshRes = await fetch('/api/auth/refresh', {
           method: 'POST',
@@ -56,7 +57,6 @@ export function useAuth() {
       const { workspaces } = await wsListRes.json();
       setWorkspaces(workspaces || []);
 
-      // Check URL ?workspace=id for collaborative deep-link sharing
       const urlWsId = new URLSearchParams(window.location.search).get('workspace');
       const targetId = urlWsId || workspaces?.[0]?.id;
       if (targetId) {
@@ -82,30 +82,55 @@ export function useAuth() {
         } catch (err) {
           if (i === attempts - 1) throw err;
         }
-        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
       }
     }
 
     async function bootstrap() {
       try {
-        // Attempt silent refresh from HTTP-only cookie first
-        let res = await fetchWithWakeRetry('/api/auth/refresh', {
-          method: 'POST',
-          credentials: 'include',
-        });
-        if (!res.ok) {
-          // Instant demo session so user lands directly in a working collaborative whiteboard
-          res = await fetchWithWakeRetry('/api/auth/demo', {
+        const urlWsId = new URLSearchParams(window.location.search).get('workspace') || '';
+        const wsQuery = urlWsId ? `&workspace=${encodeURIComponent(urlWsId)}` : '';
+        const hasHint = (() => {
+          try {
+            return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+          } catch {
+            return false;
+          }
+        })();
+
+        let res = null;
+        // Single-roundtrip bootstrap: avoid wasted 401 refresh RTT for first-time visitors
+        if (hasHint) {
+          res = await fetchWithWakeRetry(`/api/auth/refresh?bootstrap=1${wsQuery}`, {
+            method: 'POST',
+            credentials: 'include',
+          });
+        }
+
+        if (!res || !res.ok) {
+          res = await fetchWithWakeRetry(`/api/auth/demo?bootstrap=1${wsQuery}`, {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name: 'Architect' }),
           });
         }
+
         if (res.ok && !cancelled) {
+          try {
+            window.localStorage.setItem(SESSION_HINT_KEY, '1');
+          } catch {
+            // ignore storage restrictions
+          }
           const data = await res.json();
           setAuthSession({ user: data.user, accessToken: data.accessToken });
-          await loadWorkspacesAndJoin(data.accessToken);
+
+          if (data.workspaces && data.activeWorkspace) {
+            setWorkspaces(data.workspaces);
+            setActiveWorkspace(data.activeWorkspace, data.activeWorkspace.role || 'editor');
+          } else {
+            await loadWorkspacesAndJoin(data.accessToken);
+          }
         }
       } catch (err) {
         console.error('Auth bootstrap error:', err);
@@ -113,11 +138,12 @@ export function useAuth() {
         if (!cancelled) setBootstrapping(false);
       }
     }
+
     bootstrap();
     return () => {
       cancelled = true;
     };
-  }, [loadWorkspacesAndJoin, setAuthSession]);
+  }, [loadWorkspacesAndJoin, setActiveWorkspace, setAuthSession, setWorkspaces]);
 
   return {
     user,
